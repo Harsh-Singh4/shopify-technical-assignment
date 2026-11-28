@@ -1,4 +1,4 @@
-# Shopify assignment system design and interview walkthrough
+# Shopify assignment system design and verification
 
 ## Part 1 — Theme
 
@@ -41,7 +41,7 @@ flowchart LR
 | Persist webhook events before acknowledging | A unique index scoped to shop, topic and event ID prevents races across deliveries. The persisted normalized event can feed Part 3. Database problems surface as HTTP failures so Shopify can retry. | Two concurrent signed deliveries against local MongoDB created one event. An unsigned request returned 401. |
 | Minimize stored event data | A product update webhook can include more fields than the MVP needs. Keep selected resource fields, timing, and source. Unknown actors and unavailable prior values are explicit. | Test confirmed that an extra email field was absent from storage. |
 
-### Recovery walkthrough
+### Recovering from a partial product write
 
 A POST creates a draft and its variant. The inventory operation then fails. The HTTP response contains the product GID, the completed creation phase, and the rejected inventory operation. Fetch the existing product and available stock, address the rejection, then send the required inventory change via PUT. An unkeyed create with an uncertain response requires manual reconciliation. A keyed replay checks for the tagged operation in Shopify before returning a recovered outcome.
 
@@ -64,27 +64,9 @@ For keyed creation, the live test left one draft tagged `assignment-idempotency-
 | The public tunnel URL was unreachable from the local test client | The loopback receiver rejected unsigned requests and Cloudflare reported a connected tunnel. We verified the path that mattered by having Shopify deliver an actual signed event rather than relying on the local outbound probe. | The webhook reached the Express receiver and was persisted in MongoDB. |
 | Shopify committed a create before the client saw the response | The fault was injected after the successful upstream reply. MongoDB kept the operation pending, and Shopify's handle and marker verified which product it created. | The same key recovered the original product, and only one upstream create ran. |
 
-## Interview questions
-
-**How does a local API caller authenticate, and how does the service authenticate to Shopify?** The caller sends a backend bearer key. The backend uses app client credentials to obtain a store-scoped Shopify access token and refreshes that token before expiry. Shopify webhooks use the signatures from Shopify instead of the backend bearer key.
-
-**Why use cursor pagination?** Shopify supplies an opaque marker for the next page. The service can cap work per request while the catalog changes. Use the same filter for subsequent requests and expect a live catalog to change between pages.
-
-**How do you handle throttling?** Respect Shopify's throttling response and use bounded backoff. Keep read queries small. An ambiguous write is reconciled before replay. Inventory mutations carry an idempotency key for internal retry attempts.
-
-**Why an inventory item and a location?** A variant resolves to an inventory item. Available stock is specific to the item-location pair. A compare-and-set guard prevents an update based on stale stock from silently overwriting another change.
-
-**What happens when the product write succeeds but inventory fails?** Return the existing product GID and the completed steps. The caller reads the current state and retries only the necessary stock update. A distributed rollback could overwrite someone else's changes.
-
-**What if the create response is lost?** With an idempotency key, the first request already holds a durable claim. A replay can verify the Shopify product by its generated handle and operation marker. A lookup without a verified match leaves the operation pending. If starting stock was requested and its outcome is uncertain, the caller reviews current stock by location before writing again.
-
-**Can the idempotency records expire?** The MVP retains them. Automatic expiry could let an old retry create another product. A production service would define a documented retry window and explicit handling for expired keys, then apply retention and restricted access to the stored data.
-
-**How do you distinguish two webhook attempts from two separate activities?** Each delivery has its own delivery ID. Use the Shopify event ID scoped by shop and topic to recognize repeated deliveries of the same activity. The MongoDB constraint decides under concurrency.
-
 ## Part 3 — Master Logs
 
-### Step 18 — MongoDB data model
+### MongoDB data model
 
 The audit prototype reuses the Express backend and MongoDB from Part 2. It stores verified shops separately from their activity records.
 
@@ -97,9 +79,9 @@ From `backend`, run `npm run audit:connect` with the existing app credentials in
 
 The unique activity index on `(shopDomain, topic, sourceEventId)` handles concurrent webhook duplicates. Two additional indexes support newest-first activity queries across all stores or within one store, using receipt time and MongoDB's document ID as a tie-breaker. Receipt order remains stable when older events arrive late. The dashboard can display Shopify's event time separately.
 
-Step 18 was verified against the actual development store by running registration twice and confirming one record with its original connection timestamp. The existing Part 2 product event remains available. The unified receiver accepts verified stores for the configured Shopify app. One store was connected live. Automated fixtures covered multiple stores and cross-app isolation. Production onboarding would associate installations with separate credential references and retain the stable Shopify ID if a shop domain changed.
+Registering the development store twice produced one record and preserved its original connection timestamp. The existing Part 2 product event remains available. The unified receiver accepts verified stores for the configured Shopify app. One store was connected live. Automated fixtures covered multiple stores and cross-app isolation. Production onboarding would associate installations with separate credential references and retain the stable Shopify ID if a shop domain changed.
 
-### Step 19 — Event sources
+### Event sources
 
 | Source | Implemented behavior and evidence |
 | --- | --- |
@@ -111,7 +93,7 @@ All Shopify topics share raw-body verification, registered-store validation, and
 
 The registration script was run twice against the temporary HTTPS endpoint. Shopify had three subscriptions after both runs. Each live delivery returned 200, and the temporary subscriptions were removed afterward. The automated suite verified duplicate handling across both product routes, topic-specific resource IDs, and authorization of the simulated source.
 
-### Steps 20–25 — Dashboard, comparison, and live verification
+### Dashboard, event comparison, and live verification
 
 ```mermaid
 flowchart LR
@@ -153,14 +135,4 @@ flowchart LR
 
 In production, acknowledge after durable acceptance, then enrich asynchronously. Partition by Shopify shop and resource where order matters. Treat the source sequence or revision as authoritative when supplied, and version any materialized snapshot. Bound retries and send exhausted work to a dead-letter queue with an operator replay process. Keep webhook payload retention short, retain normalized fields according to the business audit policy, and restrict exports and replay to authorized operators.
 
-### Interview walkthrough
-
-1. **Onboarding and disconnect.** Register shops individually, retain a secret reference per installation, restrict authorized shop access, and disable ingestion when the app is removed or credentials are revoked.
-2. **Verification and processing.** Verify the signed raw body, validate the store and topic, acknowledge after durable acceptance, and deduplicate with a tenant-scoped event key. Queue processing in production when enrichment becomes expensive.
-3. **Late or out-of-order events.** Store occurrence and receipt times separately. Keep the audit stream append-only. Use a trusted resource revision or timestamp to protect any materialized snapshot. Mark uncertain diffs as unavailable.
-4. **Actor attribution.** A resource webhook often omits the human actor. Use explicit unknown values and enrich only when a permitted, reliable source provides attribution.
-5. **Theme deployments.** Use a clearly labeled signed CI event for commit and deployment data. Theme editor changes, Admin or API asset changes, and CI deployment are separate event sources with different coverage.
-6. **Scale.** Partition work by shop and resource where ordering matters. Use a queue with bounded retries and a dead-letter path, compound indexes for filtered timelines, and cursor pagination for larger histories.
-7. **Retention and access.** Collect the minimum useful fields, apply tenant authorization to all queries and exports, and define a retention period and deletion policy with the business. Store timestamps in UTC and display them in IST.
-
-The production diagram shows the intended scale-up. The earlier diagram and live demo show the implemented MVP. See the [dashboard setup and evidence](part-3-audit.md) to reproduce the walkthrough.
+The production diagram shows the intended scale-up. The earlier diagram and live demo show the implemented MVP. See the [dashboard setup and evidence](part-3-audit.md) for reproduction steps.

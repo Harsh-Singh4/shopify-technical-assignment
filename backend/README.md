@@ -53,7 +53,7 @@ Expose localhost port 5000 through a temporary HTTPS tunnel for the authorized d
 
 Run `npm test` with MongoDB running. The automated suite runs HTTP requests against Express, simulates Shopify GraphQL, and tests signed concurrent webhook delivery against an isolated MongoDB database. It deletes only its randomly named test database on completion. You can set `TEST_MONGODB_URI` to a dedicated test server.
 
-Import `postman_collection.json` for live testing. Set `apiKey` locally in Postman, run **List locations**, and set `locationId` to an active test location. Do not export the key. The create request captures the new product and variant IDs. Run **Read current stock** before the update. Tests and live checks are distinguished in the [design walkthrough](../docs/system-design.md).
+Import `postman_collection.json` for live testing. Set `apiKey` locally in Postman, run **List locations**, and set `locationId` to an active test location. Do not export the key. The create request captures the new product and variant IDs. Run **Read current stock** before the update. Tests and live checks are distinguished in the [system design and verification report](../docs/system-design.md).
 
 See Shopify's [product configuration](https://shopify.dev/docs/api/admin-graphql/2026-10/mutations/productSet), [inventory quantities](https://shopify.dev/docs/api/admin-graphql/2026-10/mutations/inventorySetQuantities), and [webhook verification](https://shopify.dev/docs/apps/build/webhooks/verify-deliveries) references.
 
