@@ -1,0 +1,93 @@
+{{ 'content-listing.css' | asset_url | stylesheet_tag }}
+<script src="{{ 'content-listing.js' | asset_url }}" defer="defer"></script>
+
+{%- liquid
+  assign config = section.settings
+  case config.content_type
+    when 'product'
+      assign items = config.products
+    when 'collection'
+      assign items = config.collections
+    when 'article'
+      assign items = config.articles
+    when 'page'
+      assign items = section.blocks
+  endcase
+-%}
+{%- capture cards -%}
+  {%- assign count = 0 -%}
+  {%- for entry in items -%}
+    {%- assign item = entry -%}
+    {%- if config.content_type == 'page' -%}
+      {%- assign item = entry.settings.page -%}
+    {%- endif -%}
+    {%- if item == blank or item.url == blank or item.title == blank -%}
+      {%- continue -%}
+    {%- endif -%}
+    {%- assign count = count | plus: 1 -%}
+    <li class="cl-card"{% if config.content_type == 'page' %} {{ entry.shopify_attributes }}{% endif %}>
+      {% render 'content-listing-card', item: item, type: config.content_type, desktop_cards: config.desktop_cards %}
+    </li>
+    {%- if count >= config.max_items -%}{%- break -%}{%- endif -%}
+  {%- endfor -%}
+{%- endcapture -%}
+
+{% if count > 0 or request.design_mode %}
+  <content-listing class="cl-section"
+    style="--cl-columns:{{ config.desktop_cards }};--cl-mobile:{{ config.mobile_cards }};--cl-gap:{{ config.card_gap }}px;--cl-bg:{{ config.background }};--cl-text:{{ config.text_color }};">
+    <section class="cl-inner" aria-label="{{ config.heading | default: 'Featured content' | escape }}">
+      <div class="cl-header">
+        <div>
+          {% if config.heading != blank %}<h2>{{ config.heading | escape }}</h2>{% endif %}
+          {% if config.subheading != blank %}<p>{{ config.subheading | escape }}</p>{% endif %}
+        </div>
+        {% if config.slider and config.arrows and count > 1 %}
+          <div class="cl-controls" hidden>
+            <button type="button" data-step="-1" aria-label="Previous cards" aria-controls="ContentList-{{ section.id }}" disabled>←</button>
+            <button type="button" data-step="1" aria-label="Next cards" aria-controls="ContentList-{{ section.id }}" disabled>→</button>
+          </div>
+        {% endif %}
+      </div>
+      {% if count > 0 %}
+        <ul role="list" class="cl-items{% if config.slider %} cl-slider{% endif %}" id="ContentList-{{ section.id }}"
+          {% if config.slider %}tabindex="0" aria-label="Scrollable content"{% endif %}>
+          {{ cards }}
+        </ul>
+      {% elsif request.design_mode %}
+        <p>Select content in this section’s settings{% if config.content_type == 'page' %} by adding Page blocks{% endif %}.</p>
+      {% endif %}
+      {% if config.view_all and config.cta_url != blank and config.cta_text != blank %}
+        <a class="cl-cta" href="{{ config.cta_url }}">{{ config.cta_text | escape }}</a>
+      {% endif %}
+    </section>
+  </content-listing>
+{% endif %}
+
+{% schema %}
+{
+  "name": "Content listing",
+  "tag": "div",
+  "max_blocks": 24,
+  "settings": [
+    {"type":"select","id":"content_type","label":"Content type","default":"product","options":[{"value":"product","label":"Products"},{"value":"collection","label":"Collections"},{"value":"article","label":"Blog articles"},{"value":"page","label":"Pages"}]},
+    {"type":"product_list","id":"products","label":"Products","limit":24},
+    {"type":"collection_list","id":"collections","label":"Collections","limit":24},
+    {"type":"article_list","id":"articles","label":"Articles","limit":24},
+    {"type":"text","id":"heading","label":"Heading","default":"Featured content"},
+    {"type":"textarea","id":"subheading","label":"Subheading"},
+    {"type":"range","id":"max_items","label":"Maximum cards","min":1,"max":24,"step":1,"default":8},
+    {"type":"range","id":"desktop_cards","label":"Desktop cards per row","min":2,"max":6,"step":1,"default":4},
+    {"type":"select","id":"mobile_cards","label":"Mobile cards per view","default":"1.25","options":[{"value":"1","label":"1"},{"value":"1.25","label":"1 with preview"},{"value":"2","label":"2"}]},
+    {"type":"range","id":"card_gap","label":"Card spacing","min":8,"max":40,"step":2,"unit":"px","default":16},
+    {"type":"color","id":"background","label":"Background","default":"#f4f1eb"},
+    {"type":"color","id":"text_color","label":"Text","default":"#1e2720"},
+    {"type":"checkbox","id":"slider","label":"Enable horizontal slider","default":true},
+    {"type":"checkbox","id":"arrows","label":"Show navigation arrows","default":true},
+    {"type":"checkbox","id":"view_all","label":"Show View All link","default":true},
+    {"type":"text","id":"cta_text","label":"Link text","default":"View all"},
+    {"type":"url","id":"cta_url","label":"Link destination"}
+  ],
+  "blocks": [{"type":"page","name":"Page","settings":[{"type":"page","id":"page","label":"Page"}]}],
+  "presets": [{"name":"Content listing"}]
+}
+{% endschema %}

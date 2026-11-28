@@ -1,0 +1,9 @@
+node_modules/
+/dashboard/dist/
+.env
+.env.*
+!.env.example
+/Proejct plan.pdf
+/SWD_Assignment.pdf
+
+/theme/

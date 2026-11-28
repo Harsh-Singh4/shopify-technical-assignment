@@ -1,0 +1,20 @@
+{
+  "name": "shopify-assignment-backend",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/server.js",
+    "test": "node --test",
+    "register": "node --env-file-if-exists=.env scripts/register-webhook.js",
+    "audit:connect": "node --env-file-if-exists=.env scripts/connect-audit-store.js",
+    "audit:register": "node --env-file-if-exists=.env scripts/register-webhook.js --audit"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "mongodb": "^6.17.0",
+    "zod": "^3.25.0"
+  }
+}

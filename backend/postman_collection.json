@@ -1,0 +1,388 @@
+{
+  "info": {
+    "name": "Shopify Assignment — Part 2",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{apiKey}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:5000"
+    },
+    {
+      "key": "apiKey",
+      "value": ""
+    },
+    {
+      "key": "cursor",
+      "value": ""
+    },
+    {
+      "key": "locationId",
+      "value": ""
+    },
+    {
+      "key": "productIdEncoded",
+      "value": ""
+    },
+    {
+      "key": "variantId",
+      "value": ""
+    },
+    {
+      "key": "expectedQuantity",
+      "value": "8"
+    },
+    {
+      "key": "createKey",
+      "value": ""
+    },
+    {
+      "key": "auditDemoEventId",
+      "value": ""
+    },
+    {
+      "key": "auditEntryId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "List active products",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/products?status=ACTIVE&limit=5"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.response.to.have.status(200);",
+              "pm.collectionVariables.set('cursor', pm.response.json().pageInfo.endCursor || '');"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Next page",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/products?status=ACTIVE&limit=5&after={{cursor}}"
+      }
+    },
+    {
+      "name": "List locations",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/locations"
+      }
+    },
+    {
+      "name": "Create draft with initial stock",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/products",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Assignment demo snowboard\",\n  \"vendor\": \"Assignment Demo\",\n  \"productType\": \"Snowboard\",\n  \"descriptionHtml\": \"<p>Created via the assignment API.</p>\",\n  \"tags\": [\n    \"assignment-demo\"\n  ],\n  \"variants\": [\n    {\n      \"price\": \"30.00\",\n      \"options\": {\n        \"Size\": \"Small\"\n      },\n      \"stock\": {\n        \"locationId\": \"{{locationId}}\",\n        \"quantity\": 8\n      }\n    }\n  ]\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.response.to.have.status(201);",
+              "const product = pm.response.json().product;",
+              "pm.collectionVariables.set('productIdEncoded', encodeURIComponent(product.id));",
+              "pm.collectionVariables.set('variantId', product.variants.nodes[0].id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Create or replay draft (keyed)",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.collectionVariables.get('createKey')) {",
+              "  pm.collectionVariables.set('createKey', pm.variables.replaceIn('{{$guid}}'));",
+              "}"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Create completed or is pending', () => pm.expect(pm.response.code).to.be.oneOf([201, 202]));",
+              "if (pm.response.headers.get('Idempotency-Replayed') === 'true') {",
+              "  console.log('This request reused an existing operation.');",
+              "}"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{createKey}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/products",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Assignment idempotency demo\",\n  \"tags\": [\n    \"assignment-demo\"\n  ]\n}"
+        }
+      }
+    },
+    {
+      "name": "Read product and variants",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/products/{{productIdEncoded}}"
+      }
+    },
+    {
+      "name": "Read current stock",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/products/{{productIdEncoded}}/inventory?variantId={{variantId}}&locationId={{locationId}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.response.to.have.status(200);",
+              "pm.collectionVariables.set('expectedQuantity', JSON.stringify(pm.response.json().quantity));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Update status, price and stock",
+      "request": {
+        "method": "PUT",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/products/{{productIdEncoded}}",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"status\": \"ACTIVE\",\n  \"variants\": [{ \"id\": \"{{variantId}}\", \"price\": \"35.00\" }],\n  \"inventory\": [{ \"variantId\": \"{{variantId}}\", \"locationId\": \"{{locationId}}\", \"quantity\": 12, \"expectedQuantity\": {{expectedQuantity}} }]\n}"
+        }
+      }
+    },
+    {
+      "name": "Reject invalid request",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/products",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.response.to.have.status(400);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Reject unsigned webhook",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/api/webhooks/products-update",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"admin_graphql_api_id\": \"gid://shopify/Product/10\",\n  \"title\": \"Unsigned test\"\n}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.response.to.have.status(401);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Simulate Dawn theme deployment",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (!pm.collectionVariables.get('auditDemoEventId')) pm.collectionVariables.set('auditDemoEventId', pm.variables.replaceIn('{{$guid}}'));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('Simulated deployment acknowledged', () => {",
+              "  pm.expect(pm.response.code).to.be.oneOf([200, 201]);",
+              "  pm.expect(pm.response.json().simulated).to.eql(true);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/activities/theme-deployment-demo",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"eventId\": \"{{auditDemoEventId}}\",\n  \"theme\": \"Dawn\",\n  \"branch\": \"main\",\n  \"commit\": \"abc1234\"\n}"
+        }
+      }
+    },
+    {
+      "name": "List verified audit stores",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/stores"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.response.to.have.status(200);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "List collection audit events",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/activities?category=collection&limit=10"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.response.to.have.status(200);",
+              "const row = pm.response.json().activities[0];",
+              "if (row) pm.collectionVariables.set('auditEntryId', row.id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Audit activity summary",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/activities/summary"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.response.to.have.status(200);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Read audit event details",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/api/activities/{{auditEntryId}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.response.to.have.status(200);"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

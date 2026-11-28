@@ -1,0 +1,47 @@
+{%- liquid
+  assign image = item.image
+  assign description = ''
+  assign note = ''
+  case type
+    when 'product'
+      assign image = item.featured_image
+      assign note = item.metafields.custom.highlight.value
+    when 'collection'
+      assign image = item.image | default: item.featured_image
+      assign description = item.description
+      assign note = item.metafields.custom.card_note.value
+    when 'article'
+      assign description = item.excerpt_or_content
+    when 'page'
+      assign image = item.metafields.custom.card_image.value
+      assign description = item.content
+  endcase
+  assign alt = image.alt | default: item.title
+  assign desktop_width = 100 | divided_by: desktop_cards
+  assign max_width = 1280 | divided_by: desktop_cards
+-%}
+{%- capture sizes -%}(max-width: 639px) 100vw, (max-width: 959px) 50vw, (max-width: 1280px) {{ desktop_width }}vw, {{ max_width }}px{%- endcapture -%}
+<a class="cl-link" href="{{ item.url }}">
+  <div class="cl-media"{% unless image %} aria-hidden="true"{% endunless %}>
+    {% if image %}
+      {{ image | image_url: width: 1000 | image_tag: widths: '160, 240, 360, 480, 640, 800, 1000', sizes: sizes, loading: 'lazy', alt: alt }}
+    {% endif %}
+  </div>
+  <div class="cl-body">
+    {% if type == 'article' and item.published_at != blank %}
+      <time datetime="{{ item.published_at | date: '%Y-%m-%d' }}">{{ item.published_at | date: '%b %d, %Y' }}</time>
+    {% endif %}
+    <h3>{{ item.title | escape }}</h3>
+    {% if type == 'product' %}
+      {% assign priced_variant = item.selected_or_first_available_variant %}
+      <div class="cl-price">
+        <span>{{ priced_variant.price | money }}</span>
+        {% if priced_variant.compare_at_price > priced_variant.price %}
+          <s aria-label="Original price {{ priced_variant.compare_at_price | money | escape }}">{{ priced_variant.compare_at_price | money }}</s>
+        {% endif %}
+      </div>
+    {% endif %}
+    {% if description != blank %}<p>{{ description | strip_html | strip | truncate: 120 | escape }}</p>{% endif %}
+    {% if note != blank %}<p class="cl-note">{{ note | escape }}</p>{% endif %}
+  </div>
+</a>
